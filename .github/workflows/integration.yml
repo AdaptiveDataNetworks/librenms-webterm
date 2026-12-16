@@ -36,14 +36,38 @@ jobs:
         with:
           path: plugin
 
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          extensions: mysqli, pdo_mysql, snmp, gmp, bcmath, curl, xml, mbstring
-          coverage: none
-
+      # Cloned BEFORE PHP is set up, because the PHP version comes from the
+      # clone. This job pinned 8.2 and went silently red for weeks when
+      # LibreNMS master moved to "php": "^8.4" -- composer install failed on
+      # every symfony package and the suite never ran at all, so the upstream
+      # change this job exists to catch reached a user instead. Reading the
+      # requirement from the checkout means the next bump costs nothing.
       - name: Clone LibreNMS
         run: git clone --depth 1 --branch ${{ matrix.ref }} https://github.com/librenms/librenms.git librenms
+
+      - name: Read the PHP version LibreNMS requires
+        id: php
+        run: |
+          # python3, not php: PHP is not set up yet -- that is the point.
+          constraint=$(python3 -c 'import json; print(json.load(open("librenms/composer.json"))["require"].get("php",""))')
+
+          # "^8.4", ">=8.4.1", "^8.2|^8.4" -- take the lowest major.minor named,
+          # which is the oldest PHP the checkout claims to run on.
+          version=$(printf '%s' "$constraint" | grep -oE '[0-9]+\.[0-9]+' | sort -V | head -1)
+
+          if [ -z "$version" ]; then
+            echo "::error::Could not read a PHP version from LibreNMS's composer.json (require.php = '$constraint')"
+            exit 1
+          fi
+
+          echo "LibreNMS ${{ matrix.ref }} requires PHP $constraint -> using $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ steps.php.outputs.version }}
+          extensions: mysqli, pdo_mysql, snmp, gmp, bcmath, curl, xml, mbstring
+          coverage: none
 
       - name: Install LibreNMS dependencies
         working-directory: librenms
@@ -105,7 +129,21 @@ jobs:
 
       # The contract suite skips when LibreNMS is absent, so this job is the
       # only place it actually executes. It asserts every core symbol our
-      # adapters name still exists -- the early warning for upstream renames.
+      # adapters name still exists -- the early warning for upstream renames --
+      # and, since 1.1.5, that the MECHANISMS we hook into are unchanged too.
+      #
+      # Symbol existence was not enough. LibreNMS moved device tabs onto named
+      # routes and started building the tab bar with route('device.' . $slug);
+      # nothing was renamed or removed, so every symbol test stayed green while
+      # the device page 500'd for users. DeviceTabRouteTest covers that class of
+      # change -- an added obligation rather than a removed name.
+      #
+      # Still not covered here: that the route resolves end to end. That needs
+      # the provider's boot() to get past pluginEnabled(), which queries the
+      # plugins table, so it needs a database and a seeded plugin row. The
+      # tripwire above plus the route test in the Feature suite cover both sides
+      # of the contract instead; a real end-to-end check belongs with the
+      # tools/testbox containers, not here.
       - name: Install dev dependencies for the contract suite
         working-directory: plugin
         run: composer install --no-interaction --no-progress

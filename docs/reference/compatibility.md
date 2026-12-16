@@ -8,14 +8,28 @@ WebTerm requires the LibreNMS **v2 plugin system** — the Composer-package plug
 
     The exact minimum LibreNMS release is being pinned against the changelog entry that stabilised `PluginManagerInterface::publishHook` and the five hook interfaces. Until that is confirmed, this table will not assert a number it cannot back up. CI resolves and installs WebTerm against LibreNMS `master` nightly.
 
+!!! warning "LibreNMS with named device-tab routes needs WebTerm 1.1.5+"
+
+    LibreNMS moved device tabs from a catch-all route to one named route per
+    tab, and now builds the tab bar with `route('device.' . $slug)`. WebTerm
+    1.1.4 and earlier register the tab without a matching route, so generating
+    the link throws and **every device page the terminal is enabled on returns
+    a 500** — see [Troubleshooting](../gateway/troubleshooting.md).
+
+    1.1.5 registers the route and will not draw the tab unless it resolves, so
+    it is safe on both the old and the new arrangement.
+
 ## PHP
 
 | | |
 |---|---|
-| Required | 8.2+ |
-| Tested | 8.2, 8.3, 8.4 |
+| WebTerm requires | 8.2+ |
+| WebTerm is tested on | 8.2, 8.3, 8.4, 8.5 |
+| Current LibreNMS requires | **8.4+** |
 
-WebTerm tracks LibreNMS core's own PHP constraint. It deliberately does not require anything looser or tighter.
+WebTerm's own floor stays at 8.2 so it still installs on an older LibreNMS. In practice the floor that binds you is LibreNMS's: current `master` declares `"php": "^8.4"`, so a current LibreNMS is already running 8.4 or newer and WebTerm runs on whatever it runs on.
+
+The nightly integration job reads the requirement out of the LibreNMS checkout it is testing rather than pinning a version, because pinning one is how that job went red and stayed red: LibreNMS moved to 8.4, the job kept asking for 8.2, and `composer install` failed before a single test ran.
 
 ## Gateway platforms
 
