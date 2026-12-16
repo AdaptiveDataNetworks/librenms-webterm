@@ -6,6 +6,8 @@ use AdaptiveDataNetworks\WebTerm\Http\Controllers\AdminController;
 use AdaptiveDataNetworks\WebTerm\Http\Controllers\SessionController;
 use AdaptiveDataNetworks\WebTerm\Http\Middleware\EnsureWebTermAdmin;
 use AdaptiveDataNetworks\WebTerm\Http\Middleware\EnsureWebTermEnabled;
+use AdaptiveDataNetworks\WebTerm\Librenms\DeviceTabPresenter;
+use App\Http\Controllers\DeviceController as CoreDeviceController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -91,4 +93,49 @@ Route::middleware(['web', 'auth', EnsureWebTermEnabled::class, EnsureWebTermAdmi
             ->middleware('throttle:10,1')->name('credentials.destroy');
         Route::post('targets/group', [AdminController::class, 'enableGroup'])
             ->middleware('throttle:10,1')->name('targets.group');
+    });
+
+/*
+| The device tab's own route.
+|
+| LibreNMS used to serve /device/{id}/{tab} from a catch-all, and fell back to
+| renderLegacyTab() when a tab's view did not resolve. It now registers one
+| named route per tab -- from a hardcoded list in its own routes/web.php, NOT
+| from PageTabs::$tabsClasses -- and resources/views/components/device/
+| page-tabs.blade.php builds every link with route('device.' . $tab->slug()).
+| (librenms/librenms#21346 and #21375.)
+|
+| So a tab spliced into $tabsClasses with no matching route name does not
+| degrade to a broken link. route() throws RouteNotFoundException while the tab
+| bar renders, and the tab bar is drawn by <x-device.page> on EVERY device tab
+| -- so the whole device page 500s, for every device the tab is visible on.
+| That is what 1.1.4 did on current LibreNMS.
+|
+| One registration covers both eras. DeviceController::index reads the tab from
+| a route default (`$request->route('tab')`), and did so before the change too,
+| so the shape below is what core's own loop produces. On an older LibreNMS the
+| catch-all is registered by core's RouteServiceProvider -- an app provider,
+| which boots after package providers like ours -- but ours is matched first and
+| lands in the same controller, so the outcome is identical either way.
+|
+| Registered unconditionally, with no class_exists() guard. ::class is resolved
+| at compile time and never autoloads, and Laravel resolves a controller only
+| when a route is dispatched -- so naming core's controller costs nothing where
+| core is absent, and the name exists in the standalone suite too.
+|
+| The guard that matters is the other one, in DeviceTabPresenter::visibleFor.
+| It covers the case this registration cannot: a route table cached before this
+| version was installed. The splice into $tabsClasses happens at boot and is
+| never cached, so an upgraded plugin with a stale route cache would register
+| the tab and still have no route for it -- the same 500, arriving on upgrade
+| rather than on install.
+*/
+Route::middleware(['web', 'auth'])
+    ->prefix('device/{device}')
+    ->name('device.')
+    ->group(function (): void {
+        Route::get(DeviceTabPresenter::SLUG, [CoreDeviceController::class, 'index'])
+            ->whereNumber('device')
+            ->defaults('tab', DeviceTabPresenter::SLUG)
+            ->name(DeviceTabPresenter::SLUG);
     });
