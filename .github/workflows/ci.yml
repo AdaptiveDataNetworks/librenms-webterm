@@ -135,14 +135,29 @@ jobs:
           systemd-analyze verify packaging/systemd/librenms-webterm-gw.service 2>&1 | tee /tmp/unit.log
 
           # systemd-analyze exits 0 even on warnings, so the output is what
-          # matters. The one expected complaint is that ExecStart does not
-          # exist -- the binary is not installed on a CI runner -- so that line
-          # is filtered and anything else is a real problem.
-          grep -v 'is not executable: No such file or directory' /tmp/unit.log > /tmp/unit-real.log || true
+          # matters -- but it parses the WHOLE unit tree, so it also reports on
+          # units the runner image ships. A GitHub image update started emitting
+          # three of those ("Support for option CPUAccounting= has been removed"
+          # on xfs_scrub_all.service, system-xfs_scrub.slice and
+          # walinuxagent.service) and failed this job on every PR, while our own
+          # unit was clean. So scope the check to complaints about OUR unit
+          # before filtering the one expected complaint: that ExecStart does not
+          # exist, because the binary is not installed on a CI runner.
+          grep 'librenms-webterm-gw\.service' /tmp/unit.log \
+            | grep -v 'is not executable: No such file or directory' \
+            > /tmp/unit-real.log || true
 
           if [ -s /tmp/unit-real.log ]; then
             echo "::error::systemd-analyze reported problems with the unit"
             cat /tmp/unit-real.log
+            exit 1
+          fi
+
+          # A filter that matches nothing would pass this job forever. Prove the
+          # expected line was actually there, so the check cannot rot silently.
+          if ! grep -q 'librenms-webterm-gw\.service: Command .* is not executable' /tmp/unit.log; then
+            echo "::error::systemd-analyze did not report the expected ExecStart complaint -- the filter has gone stale, or the unit is not being verified at all"
+            cat /tmp/unit.log
             exit 1
           fi
 
