@@ -153,8 +153,20 @@ jobs:
         env:
           WEBTERM_LIBRENMS_PATH: ${{ github.workspace }}/librenms
         run: |
-          output=$(vendor/bin/pest --testsuite=Contract --colors=never)
+          # `|| status=$?` matters. The step runs under `bash -e`, so a failing
+          # pest inside $( ) aborted the step at the assignment -- before the
+          # echo that would have shown why. A contract suite that fails
+          # invisibly is worse than one that skips invisibly, which is the
+          # failure this step was already written to catch.
+          status=0
+          output=$(vendor/bin/pest --testsuite=Contract --colors=never) || status=$?
           echo "$output"
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Contract tests failed against LibreNMS ${{ matrix.ref }}. The output above names the symbol or mechanism that moved."
+            exit "$status"
+          fi
+
           # A contract suite that silently skips is worthless -- fail loudly.
           if echo "$output" | grep -q 'skipped'; then
             echo "::error::Contract tests skipped in the integration job; they must run here."
