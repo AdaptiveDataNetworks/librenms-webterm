@@ -54,11 +54,22 @@ it('still builds device tab links with a named route', function () {
 
     $markup = (string) file_get_contents($blade);
 
-    // The exact call core makes today. If this stops matching, the tab-link
+    // The call core makes today, matched loosely enough to survive reformatting
+    // but not a change of mechanism. If this stops matching, the tab-link
     // mechanism has changed and our registration may no longer be what core
     // needs -- which is precisely the failure this file exists for.
-    expect($markup)->toContain(
-        "route('device.' . \$tab->slug()",
+    //
+    // NOT toContain(): it is variadic and takes no message, so a second
+    // argument becomes a second NEEDLE. This test first failed for exactly
+    // that reason -- its own guidance text was being searched for in core's
+    // blade. Only expectations with an explicit $message parameter can carry
+    // one; toBeTrue, toBeFalse and toMatch do, toContain does not.
+    $usesNamedRoute = (bool) preg_match(
+        '/route\(\s*\'device\.\'\s*\.\s*\$tab->slug\(\)/',
+        $markup
+    );
+
+    expect($usesNamedRoute)->toBeTrue(
         'LibreNMS no longer builds device tab links with route(\'device.\' . $tab->slug()). '
         .'Read '.$relative.' and work out what it needs now. If it still needs a named route, keep '
         .'the registration in routes/web.php; if it has gone back to a path or a url() helper, the '
@@ -78,8 +89,7 @@ it('does not register our tab route for us', function () {
     // PageTabs::$tabsClasses -- so a plugin's tab never gets a route for free.
     // If that ever changes and core starts registering ours, our own
     // registration would collide on the name; this is the warning for it.
-    expect($source)->not->toContain(
-        "'".DeviceTabPresenter::SLUG."'",
+    expect(str_contains($source, "'".DeviceTabPresenter::SLUG."'"))->toBeFalse(
         'LibreNMS core now mentions our tab slug in its own routes. If it has started registering '
         .'routes for plugin tabs, the registration in our routes/web.php is now a duplicate and '
         .'should be removed.'
