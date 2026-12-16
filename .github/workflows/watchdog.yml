@@ -1,0 +1,86 @@
+name: Scheduled failure watchdog
+
+# A scheduled run that fails where nobody is looking is the same as no
+# scheduled run at all.
+#
+# The nightly LibreNMS integration job did have a cron. It went red when
+# LibreNMS moved to PHP 8.4, stayed red for weeks, and the upstream change it
+# existed to catch reached a user anyway -- because the only signal was a run
+# marked failed on a page nobody had reason to open. GitHub's own notification
+# for this goes to whoever last touched the cron line, which is not a reliable
+# way to reach anybody.
+#
+# So every scheduled run that fails opens an issue, and keeps commenting on the
+# same issue while it stays broken. An issue is hard to not notice, carries the
+# history of how long it has been failing, and closes when somebody fixes it.
+#
+# workflow_run fires after the watched workflow finishes, and only ever from the
+# default branch, so this cannot be triggered from a pull request.
+
+on:
+  workflow_run:
+    workflows: ['CI', 'LibreNMS integration']
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    name: Report a scheduled failure
+    # Only scheduled runs. A failing pull request or push already has somebody
+    # watching it, and filing an issue for those would be noise that teaches
+    # people to ignore the issue.
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          title="Scheduled run of \"$WORKFLOW\" is failing on main"
+
+          # printf, not a heredoc: this is inside an indented YAML block, and a
+          # heredoc would carry that indentation into every line of the body --
+          # ten leading spaces turns the whole issue into a code block.
+          body=$(printf '%s\n' \
+            "The scheduled run of **$WORKFLOW** failed on \`main\`." \
+            "" \
+            "- Run: $RUN_URL (#$RUN_NUMBER)" \
+            "- Commit: \`$HEAD_SHA\`" \
+            "" \
+            "Nothing was pushed to trigger this, so the cause is most likely outside" \
+            "this repository: a runner image change, a GitHub Action release, a" \
+            "dependency resolving differently, or LibreNMS core moving. Those are" \
+            "exactly the failures that never surface on a pull request." \
+            "" \
+            "This issue collects a comment per failing run until it is fixed." \
+            "Close it once the run is green again.")
+
+          # Matched on the exact title rather than a label, so this does not
+          # depend on a label existing in the repository -- gh issue create
+          # fails outright on an unknown label.
+          #
+          # The title is compared in awk rather than interpolated into a --jq
+          # expression, because it contains quotes of its own.
+          existing=$(gh issue list --state open --limit 100 --json number,title \
+            --jq '.[] | [.number, .title] | @tsv' \
+            | awk -F'\t' -v want="$title" '$2 == want { print $1; exit }')
+
+          if [ -n "$existing" ]; then
+            echo "Commenting on existing issue #$existing"
+            gh issue comment "$existing" --body "$body"
+          else
+            echo "Opening a new issue"
+            gh issue create --title "$title" --body "$body"
+          fi

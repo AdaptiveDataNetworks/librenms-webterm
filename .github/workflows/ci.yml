@@ -4,12 +4,33 @@ on:
   push:
     branches: [main]
   pull_request:
+  # main went three months without a single CI run, because nothing was pushed
+  # and no pull request was opened. Two things rotted unseen in that window: a
+  # runner image update broke the systemd unit check, and LibreNMS moved to PHP
+  # 8.4 while the integration job still asked for 8.2. Neither was caused by a
+  # change of ours, so no change of ours was ever going to surface them.
+  #
+  # Monday 04:17 UTC. Off the hour because scheduled runs queue heavily on the
+  # hour, and away from the integration job's 03:00 so a bad morning does not
+  # arrive as one undifferentiated pile of red.
+  #
+  # Caveat worth knowing: GitHub disables scheduled workflows in a repository
+  # with no activity for 60 days, and tells you by email. If the weekly run
+  # stops appearing, that is why -- re-enable it from the Actions tab.
+  schedule:
+    - cron: '17 4 * * 1'
+  # So it can be run on demand without pushing a commit, which is what you
+  # want when checking whether an upstream break is really fixed.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The event is part of the group so the weekly run and a push to main cannot
+  # cancel each other -- both target refs/heads/main, and cancel-in-progress
+  # would otherwise let the cron kill a real push build, or the reverse.
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
