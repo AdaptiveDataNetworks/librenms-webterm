@@ -1760,6 +1760,16 @@
 <p class="admonition-title">Minimum version is being established</p>
 <p>The exact minimum LibreNMS release is being pinned against the changelog entry that stabilised <code>PluginManagerInterface::publishHook</code> and the five hook interfaces. Until that is confirmed, this table will not assert a number it cannot back up. CI resolves and installs WebTerm against LibreNMS <code>master</code> nightly.</p>
 </div>
+<div class="admonition warning">
+<p class="admonition-title">LibreNMS with named device-tab routes needs WebTerm 1.1.5+</p>
+<p>LibreNMS moved device tabs from a catch-all route to one named route per
+tab, and now builds the tab bar with <code>route('device.' . $slug)</code>. WebTerm
+1.1.4 and earlier register the tab without a matching route, so generating
+the link throws and <strong>every device page the terminal is enabled on returns
+a 500</strong> — see <a href="../../gateway/troubleshooting/">Troubleshooting</a>.</p>
+<p>1.1.5 registers the route and will not draw the tab unless it resolves, so
+it is safe on both the old and the new arrangement.</p>
+</div>
 <h2 id="php">PHP<a class="headerlink" href="#php" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1770,16 +1780,21 @@
 </thead>
 <tbody>
 <tr>
-<td>Required</td>
+<td>WebTerm requires</td>
 <td>8.2+</td>
 </tr>
 <tr>
-<td>Tested</td>
-<td>8.2, 8.3, 8.4</td>
+<td>WebTerm is tested on</td>
+<td>8.2, 8.3, 8.4, 8.5</td>
+</tr>
+<tr>
+<td>Current LibreNMS requires</td>
+<td><strong>8.4+</strong></td>
 </tr>
 </tbody>
 </table>
-<p>WebTerm tracks LibreNMS core's own PHP constraint. It deliberately does not require anything looser or tighter.</p>
+<p>WebTerm's own floor stays at 8.2 so it still installs on an older LibreNMS. In practice the floor that binds you is LibreNMS's: current <code>master</code> declares <code>"php": "^8.4"</code>, so a current LibreNMS is already running 8.4 or newer and WebTerm runs on whatever it runs on.</p>
+<p>The nightly integration job reads the requirement out of the LibreNMS checkout it is testing rather than pinning a version, because pinning one is how that job went red and stayed red: LibreNMS moved to 8.4, the job kept asking for 8.2, and <code>composer install</code> failed before a single test ran.</p>
 <h2 id="gateway-platforms">Gateway platforms<a class="headerlink" href="#gateway-platforms" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
