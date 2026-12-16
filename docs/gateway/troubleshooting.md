@@ -2,6 +2,48 @@
 
 Symptom first. Every entry ends with something to run.
 
+## Every device page is a 500 after a LibreNMS update
+
+??? failure "Route [device.webterm] not defined."
+
+    WebTerm 1.1.4 and earlier are incompatible with a LibreNMS that registers
+    device tabs as named routes.
+
+    LibreNMS used to serve `/device/{id}/{tab}` from a catch-all. It now
+    registers one named route per tab and builds the tab bar with
+    `route('device.' . $slug)`. WebTerm adds its tab to the list core iterates,
+    but core registers routes only for its own tabs — so generating the link
+    throws, and the tab bar is drawn on *every* device tab, not just the
+    terminal one.
+
+    Only devices WebTerm is enabled on are affected; the rest render normally.
+
+    Upgrade to 1.1.5 or later:
+
+    ```bash
+    # LibreNMS server, as the librenms user
+    ./lnms plugin:update adaptivedatanetworks/librenms-webterm
+    php artisan route:clear
+    ```
+
+    If you cannot upgrade yet, the kill switch restores every device page
+    immediately — the tab stops being drawn, so the link is never generated:
+
+    ```bash
+    # LibreNMS server, as the librenms user
+    ./lnms webterm:config set enabled false
+    ```
+
+    From 1.1.5 WebTerm checks the route exists before drawing the tab, so this
+    degrades to a missing tab rather than a broken page. If the tab is missing
+    after an upgrade, clear the route cache — a cached route table written
+    before the upgrade will not contain it:
+
+    ```bash
+    # LibreNMS server, as the librenms user
+    php artisan route:clear
+    ```
+
 ## The terminal button does not appear
 
 The panel renders nothing at all when the device is not an enabled target — most devices in an estate never will be, and a permanent "not configured" box on every device page would be noise.
