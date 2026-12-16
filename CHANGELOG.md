@@ -6,6 +6,94 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Plugin and gateway are released together and share a version number, but they are **installed separately** and each supports exactly one protocol version. There is no skew tolerance: any mismatch is refused before the terminal opens, and the plugin raises `GatewayVersionException` rather than creating a session. Run `./lnms webterm:doctor` after upgrading either.
 
+## [1.1.5] - 2026-12-16
+
+**Every device page WebTerm was enabled on returned a 500 on current LibreNMS.**
+Upgrade before your next LibreNMS update if you have not already hit it.
+
+LibreNMS moved device tabs from a catch-all route to one named route per tab
+(librenms/librenms#21346, #21375) and now builds the tab bar with
+`route('device.' . $tab->slug())`. It registers routes only for its own tabs,
+from a hardcoded list — never from the list a plugin appends to. So our tab had
+no route name to generate from, `route()` threw `RouteNotFoundException` while
+the tab bar rendered, and the tab bar is drawn on *every* device tab. The whole
+page died, not just ours. Devices with no enabled target were unaffected, which
+is why it looked intermittent.
+
+Nothing was renamed or removed upstream, which is why the contract suite stayed
+green through all of it: it asserts that the symbols we name still exist, and
+they all did. LibreNMS added an obligation rather than taking a symbol away.
+
+The nightly integration job should still have caught it, and could not: it had
+been failing at `composer install` for weeks, because LibreNMS master moved to
+`"php": "^8.4"` while the job pinned 8.2. It never reached a test. The job that
+existed to catch upstream drift had been testing nothing, and nobody was told.
+
+### Fixed
+
+- **The device tab registers its own route.** One registration serves both the
+  old catch-all and the new named-route arrangement — `DeviceController::index`
+  reads the tab from a route default and did so before the change too, so no
+  version detection is needed.
+- **The tab is not drawn when its route is missing.** Registration alone cannot
+  cover the upgrade path: the tab is spliced into core's list at boot and is
+  never cached, but routes are, so a plugin upgraded without `route:clear` would
+  hit the same 500. Checked at request time, because at boot the answer is
+  untrustworthy — core's `RouteServiceProvider` boots after package providers,
+  and a cached route table is not loaded yet when ours boots. A missing route
+  now costs a missing tab, which is what every other failure in this
+  registration already cost.
+- **`Verify the systemd unit` failed on every pull request.** `systemd-analyze
+  verify` parses the whole unit tree, so it reports on units the runner image
+  ships; an image update started emitting `CPUAccounting=` warnings for three of
+  them. The check filtered only our own expected complaint. It is scoped to our
+  unit now, and asserts that the expected line is actually present, so the
+  filter cannot rot into a no-op that passes forever.
+- **The contract step hid its own failures.** Under `bash -e`, a non-zero pest
+  inside `$( )` aborted the step at the assignment — before the line that prints
+  the output. The first real contract failure in weeks arrived as a bare
+  `exit code 1`. That step already existed to stop the suite failing invisibly
+  by skipping; failing invisibly by erroring was the same bug wearing a
+  different hat.
+
+### Added
+
+- **`tests/Contract/DeviceTabRouteTest.php`** tests the *mechanism*, not the
+  names: that the tab bar still builds links with a named route, that core still
+  does not register plugin tab routes for us, and that the tab list is still a
+  public static array we can append to. Each failure names what moved and what
+  to go and read.
+- **CI runs weekly on `main`, and on demand.** It ran only on push and pull
+  request, so three months with neither meant three months with no CI — which is
+  exactly the window in which the systemd check and the PHP pin rotted.
+- **A watchdog opens an issue when a scheduled run fails**, and comments on that
+  same issue while it stays broken, one per workflow. A cron that goes red where
+  nobody looks is the failure this release is mostly about; a schedule without a
+  signal would have repeated it.
+
+### Changed
+
+- **The integration job reads the PHP version from the LibreNMS checkout it is
+  testing** instead of pinning one. Pinning is how it broke.
+- **`golang.org/x/crypto` 0.56.0 → 0.59.0** in the gateway, which is the SSH
+  implementation itself.
+- GitHub Actions bumps: `setup-python` 7.1.0, `goreleaser-action` 7.3.0,
+  `setup-qemu-action` 4.4.0, `setup-buildx-action` 4.4.1, `composer-install` 4.
+
+### Compatibility
+
+WebTerm still requires PHP 8.2+, so it installs on an older LibreNMS. Current
+LibreNMS requires 8.4+, so that is the floor that binds in practice. See
+[compatibility](docs/reference/compatibility.md).
+
+If you cannot upgrade immediately, the kill switch restores every device page
+at once — the tab stops being drawn, so the link is never generated:
+
+```bash
+# LibreNMS server, as the librenms user
+./lnms webterm:config set enabled false
+```
+
 ## [1.1.4] - 2026-09-14
 
 v1.1.3 was tagged while CI was red, and the reason is worth writing down because
