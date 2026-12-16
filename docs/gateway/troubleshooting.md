@@ -18,13 +18,25 @@ Symptom first. Every entry ends with something to run.
 
     Only devices WebTerm is enabled on are affected; the rest render normally.
 
-    Upgrade to 1.1.5 or later:
+    Upgrade to 1.1.5 or later. There is no `plugin:update` command — re-running
+    `plugin:add` without a version is the upgrade, because it re-resolves the
+    constraint to the newest matching release:
 
     ```bash
     # LibreNMS server, as the librenms user
-    ./lnms plugin:update adaptivedatanetworks/librenms-webterm
+    ./lnms plugin:add adaptivedatanetworks/librenms-webterm
     php artisan route:clear
     ```
+
+    `route:clear` is not optional. The tab is registered at boot and never
+    cached, but routes are, so a cached route table written before the upgrade
+    will not contain the tab's route.
+
+    LibreNMS also picks this up on its own next update — `daily.sh` re-resolves
+    every plugin from `composer.plugins.json` — so an install that updates
+    regularly will repair itself without you doing anything. The commands above
+    are for not waiting. The gateway does not need upgrading for this: the
+    protocol is unchanged in 1.1.5.
 
     If you cannot upgrade yet, the kill switch restores every device page
     immediately — the tab stops being drawn, so the link is never generated:
