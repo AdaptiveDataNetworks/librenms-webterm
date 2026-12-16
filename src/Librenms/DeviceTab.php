@@ -41,7 +41,7 @@ final class DeviceTab implements CoreDependency, DeviceTabContract
 
     public function slug(): string
     {
-        return 'webterm';
+        return DeviceTabPresenter::SLUG;
     }
 
     public function icon(): string

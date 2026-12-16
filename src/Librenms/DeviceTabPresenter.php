@@ -10,6 +10,7 @@ use AdaptiveDataNetworks\WebTerm\Gateway\GatewayStatus;
 use AdaptiveDataNetworks\WebTerm\Models\Target;
 use AdaptiveDataNetworks\WebTerm\Support\Guard;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 
 /**
  * Everything the device tab does, minus the core interface.
@@ -26,6 +27,19 @@ use Illuminate\Support\Facades\Auth;
  */
 final class DeviceTabPresenter
 {
+    /** The tab's slug, which is also the last segment of its URL. */
+    public const SLUG = 'webterm';
+
+    /**
+     * The name of the route that serves the tab.
+     *
+     * LibreNMS builds every device tab link with route('device.' . $slug), so
+     * this name is not decoration -- an unknown name throws while the tab bar
+     * renders, which takes the whole device page down. Declared here so the
+     * route file, the tab adapter and the guard below cannot drift apart.
+     */
+    public const ROUTE = 'device.'.self::SLUG;
+
     /**
      * Whether to draw the tab link.
      *
@@ -39,6 +53,23 @@ final class DeviceTabPresenter
         return Guard::safely(
             static function () use ($deviceId): bool {
                 if (! (bool) config('webterm.enabled', false)) {
+                    return false;
+                }
+
+                // A tab with no route is not a missing tab, it is a 500 on
+                // every device page: core renders the bar with
+                // route('device.' . $slug) and an unknown name throws
+                // RouteNotFoundException, which takes down every tab of the
+                // page, not just ours.
+                //
+                // Checked here rather than when the tab is registered because
+                // this is the only moment the answer is trustworthy. Routes are
+                // loaded by core's RouteServiceProvider, an app provider, which
+                // boots AFTER package providers like ours; and when the route
+                // table is cached, loadRoutesFrom() is skipped entirely. At
+                // boot the answer is therefore either premature or wrong. By
+                // the time a device page is rendering, it is neither.
+                if (! Route::has(self::ROUTE)) {
                     return false;
                 }
 

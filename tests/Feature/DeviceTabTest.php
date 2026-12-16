@@ -12,7 +12,9 @@ use AdaptiveDataNetworks\WebTerm\Tests\Support\FakeUser;
 use AdaptiveDataNetworks\WebTerm\WebTermServiceProvider;
 use App\Models\Device;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 
@@ -32,6 +34,14 @@ function bootWithTab(): void
     config()->set('webterm.enabled', true);
     app()->instance(PluginManagerInterface::class, new FakePluginManager(enabled: true));
     (new WebTermServiceProvider(app()))->boot();
+
+    // Laravel builds the name lookup in a booted() callback registered by
+    // RouteServiceProvider, so a route named with the fluent ->name() builder
+    // is not findable by name until that runs. In production our provider boots
+    // before those callbacks fire; here it is booted by hand after the app is
+    // already up, so the framework's own step has to be repeated or
+    // Route::has() answers false for a route that is plainly registered.
+    Route::getRoutes()->refreshNameLookups();
 }
 
 it('resolves its view as the name core will look for', function (): void {
@@ -139,6 +149,41 @@ it('still denies for every refusal that is not step-up', function (): void {
 
     expect($data['webtermState'])->toBe('denied')
         ->and($data)->not->toHaveKey('webtermDeviceId');
+});
+
+it('registers the route core builds the tab link from', function (): void {
+    // LibreNMS renders the tab bar with route('device.' . $tab->slug()) and
+    // registers its own tabs from a hardcoded list, not from $tabsClasses. A
+    // spliced tab with no route name therefore throws RouteNotFoundException
+    // while the bar renders -- taking down every tab of the device page, not
+    // just ours. This is the regression that broke 1.1.4 on current core.
+    bootWithTab();
+
+    expect(Route::has(DeviceTabPresenter::ROUTE))->toBeTrue();
+
+    $route = Route::getRoutes()->getByName(DeviceTabPresenter::ROUTE);
+
+    expect($route->uri())->toBe('device/{device}/webterm')
+        // DeviceController::index reads the tab from a route default. Core's
+        // own loop sets it the same way, and did so before the catch-all was
+        // removed -- which is what makes one registration serve both eras.
+        ->and($route->defaults['tab'] ?? null)->toBe('webterm')
+        ->and($route->methods())->toContain('GET');
+});
+
+it('hides the tab rather than breaking the page when its route is missing', function (): void {
+    // The upgrade path: the splice into $tabsClasses happens at boot and is
+    // never cached, but routes are. A plugin upgraded without route:cache being
+    // re-run would register the tab against a route table that predates it.
+    // Degrade to a missing tab -- never to a 500 on the device page.
+    bootWithTab();
+    seedMintable();
+
+    expect((new DeviceTabPresenter)->visibleFor(42))->toBeTrue();
+
+    app('router')->setRoutes(new RouteCollection);
+
+    expect((new DeviceTabPresenter)->visibleFor(42))->toBeFalse();
 });
 
 /**
